@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Statut porte">
+<title>Statut porte</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* Affichage de statut sur porte — 1 iPad « porte » + 1 ou plusieurs iPad « télécommande ».
+   Synchronisation : ntfy.sh (gratuit, sans compte). Seules les données des étiquettes transitent. */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#fff;color:#101828;font-family:Inter,system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;overflow:hidden}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.view{display:none;height:100%}
+.view.on{display:flex}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ---------- Accueil ---------- */
+#home{flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:32px;background:#F2F4F7}
+#home h1{margin:0;font:700 40px/1.1 'Space Grotesk',Inter,sans-serif;text-align:center}
+#home p{margin:0;color:#475467;font-size:18px;text-align:center;max-width:560px}
+.choices{display:flex;gap:20px;flex-wrap:wrap;justify-content:center}
+.choice{width:280px;padding:28px;border-radius:20px;background:#fff;border:2px solid #D0D5DD;text-align:left;display:flex;flex-direction:column;gap:10px}
+.choice:focus-visible,.st:focus-visible,.chip:focus-visible{outline:3px solid #1F5FAD;outline-offset:3px}
+.choice b{font:700 24px 'Space Grotesk',Inter,sans-serif}
+.choice span{color:#475467;font-size:16px;line-height:1.4}
+
+/* ---------- Porte ---------- */
+#door{flex-direction:column;background:#fff;transition:background .4s}
+#door .band{flex:0 0 62%;display:flex;align-items:center;gap:6vw;padding:5vh 7vw;color:#fff;transition:background .4s}
+#door .ring{flex:none;width:24vh;height:24vh;border:0.6vh solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center}
+#door .ring svg{width:13vh;height:13vh}
+#door .kick{font-size:2.6vh;font-weight:600;letter-spacing:.18em;text-transform:uppercase;margin-bottom:2vh}
+#door h2{margin:0;font:700 13vh/1 'Space Grotesk',Inter,sans-serif;letter-spacing:-.02em}
+#door .low{flex:1;display:flex;flex-direction:column;padding:4vh 7vw 0;gap:1.6vh}
+#door .sub{font-size:5.2vh;font-weight:700;line-height:1.15}
+#door .det{font-size:3.4vh;color:#475467}
+#door .when{display:none;align-items:baseline;gap:2vw;font-size:4.4vh;font-weight:700;margin-top:1vh}
+#door .when.on{display:flex}
+#door .when span{font-weight:600;color:#344054;font-size:3.4vh}
+#door .foot{margin:0 7vw;padding:2vh 0 3.5vh;border-top:.3vh solid;display:flex;justify-content:space-between;align-items:center;font-size:2.2vh;color:#475467}
+#door .foot b{color:#344054}
+#door .net{display:inline-block;width:1.4vh;height:1.4vh;border-radius:50%;background:#12B76A;margin-left:1vw;vertical-align:middle}
+#door .net.off{background:#F04438}
+#exit{position:fixed;top:0;left:0;width:90px;height:90px;opacity:0}
+
+/* ---------- Télécommande ---------- */
+#remote{flex-direction:column;background:#F2F4F7}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 24px 12px}
+.top h1{margin:0;font:700 28px/1.1 'Space Grotesk',Inter,sans-serif}
+.state{display:flex;align-items:center;gap:10px;font-size:15px;color:#475467}
+.dot{width:12px;height:12px;border-radius:50%;background:#12B76A}
+.dot.off{background:#F04438}
+.grid{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:14px;padding:8px 24px 14px}
+.st{position:relative;border-radius:18px;color:#fff;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:16px 18px;text-align:left;min-height:96px;box-shadow:0 1px 2px rgba(16,24,40,.12);transition:transform .12s}
+.st:active{transform:scale(.97)}
+.st svg{width:38px;height:38px}
+.st b{font:700 23px/1.1 'Space Grotesk',Inter,sans-serif}
+.st.sel{box-shadow:0 0 0 5px #fff,0 0 0 9px #101828}
+.st .ok{position:absolute;top:12px;right:12px;width:30px;height:30px;border-radius:50%;background:#fff;display:none;align-items:center;justify-content:center}
+.st.sel .ok{display:flex}
+.st .ok svg{width:20px;height:20px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 24px 22px;background:#fff;border-top:1px solid #EAECF0}
+.bar .lbl{font-weight:600;font-size:16px;margin-right:6px;color:#344054}
+.chip{min-height:48px;padding:0 18px;border-radius:24px;border:2px solid #D0D5DD;background:#fff;font-weight:600;font-size:17px}
+.chip.sel{border-color:#101828;background:#101828;color:#fff}
+.chip:disabled{opacity:.35}
+.bar input{min-height:48px;font:600 17px Inter,sans-serif;padding:0 12px;border-radius:12px;border:2px solid #D0D5DD;background:#fff;color:#101828}
+.hint{font-size:14px;color:#475467;margin-left:auto}
+#nap{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#101828}
+#nap.on{display:flex}
+#nap::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.78)}
+.napIn{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:14px;color:#fff;text-align:center;padding:24px}
+#napT{font:700 40px/1.1 'Space Grotesk',Inter,sans-serif}
+.napIn small{font-size:17px;color:#D0D5DD}
+@media (max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.st b{font-size:19px}}
+</style>
+</head>
+<body>
+
+<!-- Accueil -->
+<section id="home" class="view" aria-label="Choix du mode">
+  <h1>Statut de porte</h1>
+  <p>Choisis le rôle de cet iPad. Le choix est mémorisé. Tu peux aussi ouvrir directement l'adresse terminée par <b>#porte</b> ou <b>#bureau</b>.</p>
+  <div class="choices">
+    <button class="choice" id="goDoor"><b>Écran de porte</b><span>Affiche le statut en plein écran, sur la porte du bureau.</span></button>
+    <button class="choice" id="goRemote"><b>Télécommande</b><span>Pour choisir le statut affiché, depuis le bureau.</span></button>
+  </div>
+</section>
+
+<!-- Porte -->
+<section id="door" class="view" aria-live="polite">
+  <div class="band" id="dBand">
+    <div class="ring" id="dIcon"></div>
+    <div><div class="kick">Statut</div><h2 id="dTitle">…</h2></div>
+  </div>
+  <div class="low">
+    <div class="sub" id="dSub"></div>
+    <div class="det" id="dDet"></div>
+    <div class="when" id="dWhen"><span id="dWhenL"></span><b id="dWhenV"></b></div>
+  </div>
+  <div class="foot" id="dFoot"><b>Service du Numérique Éducatif</b><span><span id="dUpd"></span><span class="net" id="dNet" title="Connexion"></span></span></div>
+  <button id="exit" aria-label="Quitter (appuyer 3 fois)"></button>
+</section>
+
+<!-- Télécommande -->
+<section id="remote" class="view">
+  <div class="top">
+    <h1>Statut de la porte</h1>
+    <div class="state"><span class="dot" id="rDot"></span><span id="rState">Connexion…</span></div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="bar">
+    <span class="lbl" id="tLbl">Heure</span>
+    <button class="chip" data-m="0">Aucune</button>
+    <button class="chip" data-m="15">15 min</button>
+    <button class="chip" data-m="30">30 min</button>
+    <button class="chip" data-m="60">1 h</button>
+    <button class="chip" data-m="120">2 h</button>
+    <label class="sr" for="tIn">Heure précise</label>
+    <input type="time" id="tIn" step="300">
+    <span class="hint" id="rUpd"></span>
+  </div>
+  <button id="nap" aria-label="Toucher pour réveiller"><span class="napIn"><span id="napT"></span><small>Toucher l’écran pour changer le statut</small></span></button>
+</section>
+
+<script>
+{
+// ===== Réglage : le canal privé partagé par les 3 iPad (à changer si besoin) =====
+const TOPIC = 'sne-porte-xyy8laet63uoa1uxd6gf';
+const BASE = 'https://ntfy.sh/' + TOPIC;
+
+const I = p => '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+const ICON = {
+  check: I('<path d="M20 6 9 17l-5-5"/>'),
+  users: I('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
+  chat: I('<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>'),
+  video: I('<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/>'),
+  dnd: I('<circle cx="12" cy="12" r="10"/><path d="M7 12h10"/>'),
+  clock: I('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
+  pin: I('<path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>'),
+  coffee: I('<path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/>'),
+  calendar: I('<path d="M8 2v4"/><path d="M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/>')
+};
+// Mêmes statuts, couleurs et textes que les étiquettes imprimées
+const S = [
+  {id:'dispo', t:'Disponible', c:'#1E7A46', i:'check', sub:'Vous pouvez entrer', det:'Merci de frapper avant d’entrer.'},
+  {id:'reunion', t:'En réunion', c:'#B42318', i:'users', sub:'Merci de ne pas déranger', det:'La réunion est en cours.', f:'Fin prévue à'},
+  {id:'entretien', t:'En entretien', c:'#6941C6', i:'chat', sub:'Entretien confidentiel en cours', det:'Merci de patienter à l’extérieur.', f:'Fin prévue à'},
+  {id:'appel', t:'En appel', c:'#1F5FAD', i:'video', sub:'Visio ou téléphone en cours', det:'Merci de patienter ou de repasser plus tard.'},
+  {id:'dnd', t:'Ne pas déranger', c:'#B54708', i:'dnd', sub:'Travail de concentration', det:'Merci de ne frapper qu’en cas d’urgence.', f:'Disponible à partir de'},
+  {id:'hors', t:'Hors du bureau', c:'#5D6B82', i:'clock', sub:'Absence momentanée', det:'Merci de repasser ou de laisser un message.', f:'De retour à'},
+  {id:'depl', t:'En déplacement', c:'#0E7490', i:'pin', sub:'En collège ou sur site', det:'Joignable par mail ou par Teams.', f:'Retour prévu'},
+  {id:'pause', t:'Pause déjeuner', c:'#C11574', i:'coffee', sub:'De retour très bientôt', det:'Merci de repasser après la pause.', f:'De retour à'},
+  {id:'rdv', t:'Sur rendez-vous', c:'#1D2939', i:'calendar', sub:'Accueil sur rendez-vous uniquement', det:'Prenez rendez-vous par mail ou par Teams.'}
+];
+const byId = Object.fromEntries(S.map(s => [s.id, s]));
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+};
+const hhmm = d => String(d.getHours()).padStart(2,'0') + 'h' + String(d.getMinutes()).padStart(2,'0');
+
+let cur = store.get('statut') || {s:'dispo', t:'', at:0};
+let online = false;
+let mode = '';
+
+// ---------- Rendu ----------
+function renderDoor(){
+  const s = byId[cur.s] || S[0];
+  $('dBand').style.background = s.c;
+  $('dIcon').innerHTML = ICON[s.i];
+  $('dTitle').textContent = s.t;
+  $('dSub').textContent = s.sub;
+  $('dDet').textContent = s.det;
+  const showT = s.f && cur.t;
+  $('dWhen').classList.toggle('on', !!showT);
+  $('dWhenL').textContent = s.f ? s.f + ' :' : '';
+  $('dWhenV').textContent = showT ? cur.t.replace(':','h') : '';
+  $('dFoot').style.borderColor = s.c;
+  $('dUpd').textContent = cur.at ? 'Mis à jour à ' + hhmm(new Date(cur.at)) : '';
+  $('dNet').classList.toggle('off', !online);
+  document.title = s.t;
+}
+function renderRemote(){
+  $('grid').innerHTML = S.map(s =>
+    '<button class="st' + (s.id === cur.s ? ' sel' : '') + '" data-id="' + s.id + '" style="background:' + s.c + '" aria-pressed="' + (s.id === cur.s) + '">' +
+      ICON[s.i] + '<b>' + s.t + '</b><span class="ok">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="#101828" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></button>').join('');
+  const s = byId[cur.s] || S[0];
+  const canT = !!s.f;
+  $('tLbl').textContent = canT ? s.f : 'Heure (pour les statuts avec horaire)';
+  document.querySelectorAll('.chip').forEach(c => { c.disabled = !canT; c.classList.toggle('sel', canT && c.dataset.m === '0' && !cur.t); });
+  $('tIn').disabled = !canT;
+  $('tIn').value = canT && cur.t ? cur.t : '';
+  $('rDot').classList.toggle('off', !online);
+  $('rState').textContent = online ? 'Connecté' : 'Hors ligne — nouvel essai…';
+  $('rUpd').textContent = cur.at ? 'Porte mise à jour à ' + hhmm(new Date(cur.at)) : '';
+  $('nap').style.background = s.c;   // la veille suit aussi un changement fait depuis l'autre iPad
+  $('napT').textContent = s.t + (s.f && cur.t ? ' · ' + s.f.toLowerCase() + ' ' + cur.t.replace(':','h') : '');
+}
+function render(){ if (mode === 'porte') renderDoor(); else if (mode === 'bureau') renderRemote(); }
+
+// ---------- Synchronisation (ntfy.sh) ----------
+function apply(msg){
+  let d; try { d = JSON.parse(msg); } catch(e){ return; }
+  if (!d || !byId[d.s] || typeof d.at !== 'number') return;
+  if (d.at < cur.at) return;                       // ignore un message plus ancien
+  cur = {s: d.s, t: /^\d\d:\d\d$/.test(d.t || '') ? d.t : '', at: d.at};
+  store.set('statut', cur);
+  render();
+}
+function setOnline(v){ if (online !== v){ online = v; render(); } }
+
+async function poll(){
+  try {
+    const r = await fetch(BASE + '/json?poll=1&since=12h', {cache:'no-store'});
+    if (!r.ok) throw new Error(r.status);
+    const lines = (await r.text()).trim().split('\n').filter(Boolean);
+    for (const l of lines){ try { const m = JSON.parse(l); if (m.event === 'message') apply(m.message); } catch(e){} }
+    setOnline(true);
+  } catch(e){ setOnline(false); }
+}
+
+let es = null;
+function listen(){
+  if (es) es.close();
+  try {
+    es = new EventSource(BASE + '/sse');
+    es.onopen = () => setOnline(true);
+    es.onmessage = e => { try { const m = JSON.parse(e.data); if (m.event === 'message') apply(m.message); } catch(err){} };
+    es.onerror = () => { setOnline(false); };
+  } catch(e){ setOnline(false); }
+}
+
+async function publish(s, t){
+  const next = {s, t, at: Date.now()};
+  cur = next; store.set('statut', cur); render();     // retour visuel immédiat
+  try {
+    const r = await fetch(BASE, {method:'POST', body: JSON.stringify(next)});
+    if (!r.ok) throw new Error(r.status);
+    setOnline(true);
+  } catch(e){ setOnline(false); }
+}
+
+// ---------- Télécommande : actions ----------
+$('grid').addEventListener('click', e => {
+  const b = e.target.closest('.st'); if (!b) return;
+  const s = byId[b.dataset.id];
+  publish(s.id, s.f && s.id === cur.s ? cur.t : '');
+});
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+  const m = +c.dataset.m;
+  let t = '';
+  if (m){ const d = new Date(Date.now() + m*60000); d.setMinutes(Math.ceil(d.getMinutes()/5)*5, 0, 0); t = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+  publish(cur.s, t);
+}));
+$('tIn').addEventListener('change', e => { if (/^\d\d:\d\d$/.test(e.target.value)) publish(cur.s, e.target.value); });
+
+// ---------- Porte : garder l'écran allumé ----------
+let lock = null;
+async function wake(){ try { if (navigator.wakeLock && mode) lock = await navigator.wakeLock.request('screen'); } catch(e){} }
+
+// Télécommande : mise en veille visuelle après 3 min sans contact, un appui la réveille (sans changer le statut)
+const IDLE_MS = 3 * 60000;
+let idleT = null;
+function idleReset(){
+  clearTimeout(idleT);
+  if (mode === 'bureau') idleT = setTimeout(() => {
+    const s = byId[cur.s] || S[0];
+    $('nap').style.background = s.c;
+    $('napT').textContent = s.t + (s.f && cur.t ? ' · ' + s.f.toLowerCase() + ' ' + cur.t.replace(':','h') : '');
+    $('nap').classList.add('on');
+  }, IDLE_MS);
+}
+$('nap').addEventListener('click', e => { e.stopPropagation(); $('nap').classList.remove('on'); idleReset(); });
+document.addEventListener('pointerdown', idleReset, true);
+
+// Sortie cachée de l'écran porte : 3 appuis rapides dans le coin haut gauche
+let taps = [];
+$('exit').addEventListener('click', () => {
+  const n = Date.now(); taps = taps.filter(x => n - x < 1500); taps.push(n);
+  if (taps.length >= 3){ taps = []; store.set('mode', ''); location.hash = ''; route(); }
+});
+
+// ---------- Navigation ----------
+function route(){
+  const h = location.hash.replace('#','');
+  mode = h === 'porte' || h === 'bureau' ? h : (store.get('mode') || '');
+  if (mode) store.set('mode', mode);
+  $('home').classList.toggle('on', !mode);
+  $('door').classList.toggle('on', mode === 'porte');
+  $('remote').classList.toggle('on', mode === 'bureau');
+  render();
+  wake();
+  idleReset();
+}
+$('goDoor').addEventListener('click', () => { location.hash = 'porte'; });
+$('goRemote').addEventListener('click', () => { location.hash = 'bureau'; });
+window.addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden){ poll(); listen(); wake(); } });
+window.addEventListener('online', () => { poll(); listen(); });
+
+route();
+poll().then(listen);
+setInterval(poll, 60000);                    // filet de sécurité si le flux temps réel se coupe
+setInterval(() => { if (mode === 'porte') renderDoor(); }, 30000);
+}
+</script>
+</body>
+</html>
