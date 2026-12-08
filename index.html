@@ -56,7 +56,14 @@ input,select{-webkit-user-select:text;user-select:text}
 /* ---------- Télécommande ---------- */
 #remote{flex-direction:column;background:#F2F4F7}
 .top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px 10px}
-.top h1{margin:0;font:700 26px/1.1 'Space Grotesk',Inter,sans-serif;flex:1}
+.now{flex:1;display:flex;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:10px;max-width:100%;min-height:46px;padding:6px 16px 6px 8px;border-radius:24px;color:#fff;font-weight:700;font-size:17px;transition:background .3s}
+.pill .pi{flex:none;width:32px;height:32px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center}
+.pill .pi svg{width:17px;height:17px}
+.pill .pk{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.9}
+.pill .pt2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill.flash{animation:flash .9s ease}
+@keyframes flash{0%{transform:scale(1)}30%{transform:scale(1.06)}100%{transform:scale(1)}}
 .tabs{display:flex;background:#E4E7EC;border-radius:14px;padding:4px;gap:4px}
 .tab{min-height:44px;padding:0 20px;border-radius:10px;font-weight:600;font-size:16px;color:#344054}
 .tab.sel{background:#fff;color:#101828;box-shadow:0 1px 2px rgba(16,24,40,.15)}
@@ -102,6 +109,21 @@ input,select{-webkit-user-select:text;user-select:text}
 .go{min-height:56px;border-radius:14px;background:#101828;color:#fff;font-weight:700;font-size:18px}
 .go:disabled{opacity:.4}
 .go:active{transform:scale(.98)}
+.go.done{background:#1E7A46}
+/* Bibliothèque */
+.lib{flex:1;overflow-y:auto;padding:8px 24px 14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:min-content;gap:14px;align-content:start}
+.libt{position:relative;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.12);display:flex;flex-direction:column}
+.libt.sel{box-shadow:0 0 0 4px #fff,0 0 0 8px #101828}
+.lb{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 16px;color:#fff;text-align:left;min-height:118px}
+.lb svg{width:32px;height:32px}
+.lb b{font:700 21px/1.1 'Space Grotesk',Inter,sans-serif;overflow-wrap:anywhere}
+.lb small{font-size:14px;opacity:.92;overflow-wrap:anywhere}
+.acts{display:flex;border-top:1px solid #EAECF0}
+.acts button{flex:1;min-height:44px;font-weight:600;font-size:15px;color:#344054}
+.acts button+button{border-left:1px solid #EAECF0}
+.acts .del.arm{background:#B42318;color:#fff}
+.empty{grid-column:1/-1;margin:40px auto;max-width:520px;text-align:center;color:#475467;font-size:17px;line-height:1.5}
+.empty b{display:block;color:#101828;font:700 22px 'Space Grotesk',Inter,sans-serif;margin-bottom:6px}
 .note{font-size:13px;color:#475467}
 
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 24px 20px;background:#fff;border-top:1px solid #EAECF0}
@@ -117,7 +139,7 @@ input,select{-webkit-user-select:text;user-select:text}
 .napIn{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:14px;color:#fff;text-align:center;padding:24px}
 #napT{font:700 40px/1.1 'Space Grotesk',Inter,sans-serif}
 .napIn small{font-size:17px;color:#D0D5DD}
-@media (max-width:820px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.st b{font-size:19px}.custom{grid-template-columns:minmax(0,1fr)}.top h1{display:none}}
+@media (max-width:820px){.grid,.lib{grid-template-columns:repeat(2,minmax(0,1fr))}.st b{font-size:19px}.custom{grid-template-columns:minmax(0,1fr)}.state span+span{display:none}.pill .pk{display:none}}
 </style>
 </head>
 <body>
@@ -150,10 +172,12 @@ input,select{-webkit-user-select:text;user-select:text}
 <!-- Télécommande -->
 <section id="remote" class="view">
   <div class="top">
-    <h1>Statut de la porte</h1>
+    <h1 class="sr">Statut de la porte</h1>
+    <div class="now" aria-live="polite"><div class="pill" id="pill"><span class="pi" id="pillI"></span><span><span class="pk">Sur la porte</span><br><span class="pt2" id="pillT">…</span></span></div></div>
     <div class="tabs" role="tablist">
       <button class="tab sel" id="tab0" role="tab" aria-selected="true">Statuts</button>
       <button class="tab" id="tab1" role="tab" aria-selected="false">Personnalisé</button>
+      <button class="tab" id="tab2" role="tab" aria-selected="false">Bibliothèque</button>
     </div>
     <div class="state"><span class="dot" id="rDot"></span><span id="rState">Connexion…</span></div>
   </div>
@@ -188,10 +212,12 @@ input,select{-webkit-user-select:text;user-select:text}
             <div class="pl"><div class="ps" id="pS"></div><div class="pd" id="pD"></div></div>
           </div>
           <button class="go" id="cGo">Afficher sur la porte</button>
-          <div class="note">L'heure se choisit en bas, comme pour les autres statuts.</div>
+          <div class="note">L'heure se choisit en bas, comme pour les autres statuts. Chaque statut affiché est rangé dans la Bibliothèque.</div>
         </div>
       </div>
     </div>
+
+    <div class="page" aria-label="Bibliothèque"><div class="lib" id="lib"></div></div>
   </div>
 
   <div class="bar">
@@ -211,7 +237,7 @@ input,select{-webkit-user-select:text;user-select:text}
 <script>
 {
 // ===== Version de l'application : à changer à chaque dépôt sur GitHub =====
-const VERSION = '2026-12-08b';
+const VERSION = '2026-12-08c';
 // ===== Canal privé partagé par les 3 iPad (ne pas changer) =====
 const TOPIC = 'sne-porte-xyy8laet63uoa1uxd6gf';
 const BASE = 'https://ntfy.sh/' + TOPIC;
@@ -275,6 +301,27 @@ function sanitizeP(p){
   };
 }
 function statusOf(x){ return x.s === 'perso' && x.p ? x.p : (byId[x.s] || S[0]); }
+const pid = p => { const k = [p.t,p.sub,p.det,p.i,p.c,p.f].join('|'); let h = 5381; for (let i = 0; i < k.length; i++) h = ((h << 5) + h + k.charCodeAt(i)) >>> 0; return 'p' + h.toString(36); };
+
+// ---------- Bibliothèque des statuts personnalisés (sur chaque télécommande, partagée par le canal) ----------
+const LIB_MAX = 24;
+let lib = (store.get('lib') || []).map(e => ({p: sanitizeP(e && e.p), at: +(e && e.at) || 0})).filter(e => e.p).map(e => ({id: pid(e.p), p: e.p, at: e.at}));
+let tomb = store.get('tomb') || {};
+function libSave(){ store.set('lib', lib.map(e => ({p: e.p, at: e.at}))); store.set('tomb', tomb); }
+function libAdd(p, at){
+  const id = pid(p);
+  if (tomb[id] && tomb[id] >= at) return;          // supprimé après cet usage
+  const e = lib.find(x => x.id === id);
+  if (e){ if (at > e.at) e.at = at; } else lib.push({id, p, at});
+  lib.sort((a, b) => b.at - a.at); lib = lib.slice(0, LIB_MAX);
+  libSave(); if (mode === 'bureau') renderLib();
+}
+function libDel(id, at){
+  tomb[id] = Math.max(tomb[id] || 0, at);
+  const ids = Object.keys(tomb); if (ids.length > 80) ids.sort((a, b) => tomb[a] - tomb[b]).slice(0, ids.length - 80).forEach(k => delete tomb[k]);
+  lib = lib.filter(x => x.id !== id);
+  libSave(); if (mode === 'bureau') renderLib();
+}
 
 let cur = store.get('statut') || {s:'dispo', t:'', at:0};
 if (cur.s === 'perso'){ cur.p = sanitizeP(cur.p); if (!cur.p) cur = {s:'dispo', t:'', at:0}; }
@@ -314,9 +361,49 @@ function renderRemote(){
   $('tIn').value = canT && cur.t ? cur.t : '';
   $('rDot').classList.toggle('off', !online);
   $('rState').textContent = online ? 'Connecté' : 'Hors ligne — nouvel essai…';
-  $('rUpd').textContent = cur.at ? 'Sur la porte : ' + s.t + ' · ' + hhmm(new Date(cur.at)) : '';
+  $('rUpd').textContent = cur.at ? 'Mis à jour à ' + hhmm(new Date(cur.at)) : '';
+  $('pill').style.background = s.c;
+  $('pillI').innerHTML = ICON[s.i]; $('pillI').style.color = '#fff';
+  $('pillT').textContent = s.t + (s.f && cur.t ? ' · ' + cur.t.replace(':','h') : '');
+  if (lastPill !== cur.at){ lastPill = cur.at; const el = $('pill'); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  renderLib();
   $('nap').style.background = s.c;   // la veille suit aussi un changement fait depuis l'autre iPad
   $('napT').textContent = napText(s);
+}
+let lastPill = null;
+function renderLib(){
+  const box = $('lib'); if (!box) return;
+  box.textContent = '';
+  if (!lib.length){
+    const e = document.createElement('div'); e.className = 'empty';
+    const b = document.createElement('b'); b.textContent = 'La bibliothèque est vide';
+    e.append(b, 'Crée un statut dans l’onglet Personnalisé et affiche-le sur la porte : il sera rangé ici automatiquement, sur les deux télécommandes.');
+    box.append(e); return;
+  }
+  const curId = cur.s === 'perso' && cur.p ? pid(cur.p) : '';
+  for (const it of lib){
+    const p = it.p;
+    const card = document.createElement('div'); card.className = 'libt' + (it.id === curId ? ' sel' : '');
+    const main = document.createElement('button'); main.className = 'lb'; main.style.background = p.c;
+    main.setAttribute('aria-label', 'Afficher « ' + p.t + ' » sur la porte');
+    main.innerHTML = ICON[p.i]; main.style.color = '#fff';
+    const t = document.createElement('b'); t.textContent = p.t;
+    const sub = document.createElement('small'); sub.textContent = p.sub || ' ';
+    main.append(t, sub);
+    main.addEventListener('click', () => publish('perso', p.f && it.id === curId ? cur.t : '', p));
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const ed = document.createElement('button'); ed.textContent = 'Modifier';
+    ed.addEventListener('click', () => { draft = Object.assign({}, p); store.set('perso', draft); fillForm(); renderDraft(); pages.scrollTo({left: pages.clientWidth}); });
+    const del = document.createElement('button'); del.className = 'del'; del.textContent = 'Supprimer';
+    del.addEventListener('click', () => {
+      if (!del.classList.contains('arm')){ del.classList.add('arm'); del.textContent = 'Confirmer ?'; setTimeout(() => { del.classList.remove('arm'); del.textContent = 'Supprimer'; }, 3000); return; }
+      const at = Date.now(); libDel(it.id, at);
+      fetch(BASE, {method:'POST', body: JSON.stringify({k:'libdel', id: it.id, at})}).catch(() => {});
+    });
+    acts.append(ed, del);
+    card.append(main, acts);
+    box.append(card);
+  }
 }
 function render(){ if (mode === 'porte') renderDoor(); else if (mode === 'bureau') renderRemote(); }
 
@@ -324,8 +411,9 @@ function render(){ if (mode === 'porte') renderDoor(); else if (mode === 'bureau
 function apply(msg){
   let d; try { d = JSON.parse(msg); } catch(e){ return; }
   if (!d || typeof d.at !== 'number') return;
+  if (d.k === 'libdel'){ if (typeof d.id === 'string' && /^p[0-9a-z]{1,12}$/.test(d.id)) libDel(d.id, d.at); return; }
   let p = null;
-  if (d.s === 'perso'){ p = sanitizeP(d.p); if (!p) return; }
+  if (d.s === 'perso'){ p = sanitizeP(d.p); if (!p) return; libAdd(p, d.at); }
   else if (!byId[d.s]) return;
   if (d.at < cur.at) return;                       // ignore un message plus ancien
   cur = {s: d.s, t: /^\d\d:\d\d$/.test(d.t || '') ? d.t : '', at: d.at};
@@ -358,7 +446,7 @@ function listen(){
 
 async function publish(s, t, p){
   const next = {s, t, at: Date.now()};
-  if (s === 'perso') next.p = p;
+  if (s === 'perso'){ next.p = p; libAdd(p, next.at); }
   cur = next; store.set('statut', cur); render();     // retour visuel immédiat
   try {
     const r = await fetch(BASE, {method:'POST', body: JSON.stringify(next)});
@@ -412,14 +500,18 @@ $('cGo').addEventListener('click', () => {
   const p = sanitizeP(draft); if (!p) return;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // ferme le clavier
   publish('perso', p.f && cur.s === 'perso' ? cur.t : '', p);
+  const g = $('cGo'); g.classList.add('done'); g.textContent = '✓ Affiché sur la porte';
+  clearTimeout(goT); goT = setTimeout(() => { g.classList.remove('done'); g.textContent = 'Afficher sur la porte'; }, 2500);
 });
+let goT = null;
 fillForm(); renderDraft();
 
 // Pages : glisser, ou toucher les onglets
 const pages = $('pages');
-function setTab(i){ [0,1].forEach(k => { $('tab'+k).classList.toggle('sel', k === i); $('tab'+k).setAttribute('aria-selected', k === i); }); }
+function setTab(i){ [0,1,2].forEach(k => { $('tab'+k).classList.toggle('sel', k === i); $('tab'+k).setAttribute('aria-selected', k === i); }); }
 $('tab0').addEventListener('click', () => pages.scrollTo({left: 0}));
 $('tab1').addEventListener('click', () => pages.scrollTo({left: pages.clientWidth}));
+$('tab2').addEventListener('click', () => pages.scrollTo({left: pages.clientWidth * 2}));
 pages.addEventListener('scroll', () => setTab(Math.round(pages.scrollLeft / Math.max(1, pages.clientWidth))), {passive:true});
 
 // ---------- Écran toujours allumé ----------
