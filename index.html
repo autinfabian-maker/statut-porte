@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 <style>
 /* Affichage de statut sur porte — 1 iPad « porte » + 1 ou plusieurs iPad « télécommande ».
-   Synchronisation : ntfy.sh (gratuit, sans compte). Seules les données des étiquettes transitent.
+   Synchronisation : Firebase Realtime Database (forfait gratuit Spark). Seules les données des étiquettes transitent.
    Mise à jour : déposer un nouvel index.html sur GitHub en changeant VERSION (dans le script) ;
    les iPad se rechargent seuls dans les 30 minutes (la télécommande attend d'être en veille). */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
@@ -237,10 +237,10 @@ input,select{-webkit-user-select:text;user-select:text}
 <script>
 {
 // ===== Version de l'application : à changer à chaque dépôt sur GitHub =====
-const VERSION = '2026-12-08d';
-// ===== Canal privé partagé par les 3 iPad (ne pas changer) =====
+const VERSION = '2026-12-08e';
+// ===== Base Firebase (Realtime Database) et nom du canal partagé par les iPad (ne pas changer) =====
 const TOPIC = 'sne-porte-xyy8laet63uoa1uxd6gf';
-const BASE = 'https://ntfy.sh/' + TOPIC;
+const DB = 'https://statut-porte-default-rtdb.europe-west1.firebasedatabase.app/' + TOPIC;
 
 const I = p => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
 const ICON = {
@@ -303,25 +303,29 @@ function sanitizeP(p){
 function statusOf(x){ return x.s === 'perso' && x.p ? x.p : (byId[x.s] || S[0]); }
 const pid = p => { const k = [p.t,p.sub,p.det,p.i,p.c,p.f].join('|'); let h = 5381; for (let i = 0; i < k.length; i++) h = ((h << 5) + h + k.charCodeAt(i)) >>> 0; return 'p' + h.toString(36); };
 
-// ---------- Bibliothèque des statuts personnalisés (sur chaque télécommande, partagée par le canal) ----------
-const LIB_MAX = 24;
+// ---------- Bibliothèque des statuts personnalisés (stockée dans Firebase, partagée par les télécommandes) ----------
+const LIB_MAX = 30;
 let lib = (store.get('lib') || []).map(e => ({p: sanitizeP(e && e.p), at: +(e && e.at) || 0})).filter(e => e.p).map(e => ({id: pid(e.p), p: e.p, at: e.at}));
-let tomb = store.get('tomb') || {};
-function libSave(){ store.set('lib', lib.map(e => ({p: e.p, at: e.at}))); store.set('tomb', tomb); }
+const libLocal0 = lib.slice();                     // pour envoyer une seule fois l'ancienne bibliothèque locale
+function libSave(){ store.set('lib', lib.map(e => ({p: e.p, at: e.at}))); }
+function libShow(){ libSave(); if (mode === 'bureau') renderLib(); }
+function libFromRemote(obj){
+  const arr = [];
+  for (const [id, e] of Object.entries(obj || {})){
+    if (!/^p[0-9a-z]{1,12}$/.test(id)) continue;
+    const p = sanitizeP(e && e.p); if (!p) continue;
+    arr.push({id, p, at: +e.at || 0});
+  }
+  arr.sort((a, b) => b.at - a.at); lib = arr.slice(0, LIB_MAX); libShow();
+}
 function libAdd(p, at){
   const id = pid(p);
-  if (tomb[id] && tomb[id] >= at) return;          // supprimé après cet usage
   const e = lib.find(x => x.id === id);
-  if (e){ if (at > e.at) e.at = at; } else lib.push({id, p, at});
-  lib.sort((a, b) => b.at - a.at); lib = lib.slice(0, LIB_MAX);
-  libSave(); if (mode === 'bureau') renderLib();
+  if (e) e.at = Math.max(e.at, at); else lib.unshift({id, p, at});
+  lib.sort((a, b) => b.at - a.at); libShow();
+  fbWrite('/lib/' + id, {p, at});
 }
-function libDel(id, at){
-  tomb[id] = Math.max(tomb[id] || 0, at);
-  const ids = Object.keys(tomb); if (ids.length > 80) ids.sort((a, b) => tomb[a] - tomb[b]).slice(0, ids.length - 80).forEach(k => delete tomb[k]);
-  lib = lib.filter(x => x.id !== id);
-  libSave(); if (mode === 'bureau') renderLib();
-}
+function libDel(id){ lib = lib.filter(x => x.id !== id); libShow(); fbWrite('/lib/' + id, null); }
 
 let cur = store.get('statut') || {s:'dispo', t:'', at:0};
 if (cur.s === 'perso'){ cur.p = sanitizeP(cur.p); if (!cur.p) cur = {s:'dispo', t:'', at:0}; }
@@ -397,8 +401,7 @@ function renderLib(){
     const del = document.createElement('button'); del.className = 'del'; del.textContent = 'Supprimer';
     del.addEventListener('click', () => {
       if (!del.classList.contains('arm')){ del.classList.add('arm'); del.textContent = 'Confirmer ?'; setTimeout(() => { del.classList.remove('arm'); del.textContent = 'Supprimer'; }, 3000); return; }
-      const at = Date.now(); libDel(it.id, at);
-      fetch(BASE, {method:'POST', body: JSON.stringify({k:'libdel', id: it.id, at})}).catch(() => {});
+      libDel(it.id);
     });
     acts.append(ed, del);
     card.append(main, acts);
@@ -407,65 +410,97 @@ function renderLib(){
 }
 function render(){ if (mode === 'porte') renderDoor(); else if (mode === 'bureau') renderRemote(); }
 
-// ---------- Synchronisation (ntfy.sh) ----------
-function apply(msg){
-  let d; try { d = JSON.parse(msg); } catch(e){ return; }
-  if (!d || typeof d.at !== 'number') return;
-  if (d.k === 'libdel'){ if (typeof d.id === 'string' && /^p[0-9a-z]{1,12}$/.test(d.id)) libDel(d.id, d.at); return; }
+// ---------- Synchronisation (Firebase Realtime Database, API REST + flux temps réel) ----------
+let mirror = null, migrated = !!store.get('libMigrated'), pubAt = 0;
+function applyStatut(d){
+  if (!d || typeof d !== 'object' || typeof d.at !== 'number') return;
   let p = null;
-  if (d.s === 'perso'){ p = sanitizeP(d.p); if (!p) return; libAdd(p, d.at); }
+  if (d.s === 'perso'){ p = sanitizeP(d.p); if (!p) return; }
   else if (!byId[d.s]) return;
-  if (d.at < cur.at) return;                       // ignore un message plus ancien
-  cur = {s: d.s, t: /^\d\d:\d\d$/.test(d.t || '') ? d.t : '', at: d.at};
+  const t = /^\d\d:\d\d$/.test(d.t || '') ? d.t : '';
+  if (d.at < cur.at && Date.now() - pubAt < 4000) return;    // réponse en retard juste après notre propre envoi
+  if (d.s === cur.s && d.at === cur.at && t === cur.t) return;
+  cur = {s: d.s, t, at: d.at};
   if (p) cur.p = p;
   store.set('statut', cur);
   render();
 }
+function setAt(path, data, merge){
+  const parts = String(path || '/').split('/').filter(Boolean);
+  if (!parts.length && !merge){ mirror = (data && typeof data === 'object') ? data : {}; return; }
+  if (!mirror || typeof mirror !== 'object') mirror = {};
+  let o = mirror;
+  for (let i = 0; i < parts.length - (merge ? 0 : 1); i++){
+    const k = parts[i];
+    if (!o[k] || typeof o[k] !== 'object') o[k] = {};
+    o = o[k];
+  }
+  if (merge){ for (const [k, v] of Object.entries(data || {})){ if (v === null) delete o[k]; else o[k] = v; } return; }
+  const k = parts[parts.length - 1];
+  if (data === null) delete o[k]; else o[k] = data;
+}
+function onSnap(){
+  if (!mirror) return;
+  applyStatut(mirror.statut);
+  if (!migrated){                                    // une seule fois : envoie l'ancienne bibliothèque locale
+    migrated = true; store.set('libMigrated', true);
+    const remote = mirror.lib || {};
+    for (const e of libLocal0) if (!remote[e.id]) fbWrite('/lib/' + e.id, {p: e.p, at: e.at});
+    for (const e of libLocal0) if (!remote[e.id]) remote[e.id] = {p: e.p, at: e.at};
+    mirror.lib = remote;
+  }
+  libFromRemote(mirror.lib);
+}
 function setOnline(v){ if (online !== v){ online = v; render(); } }
+
+async function fbWrite(path, val){
+  try {
+    const r = await fetch(DB + path + '.json', val === null ? {method:'DELETE'} : {method:'PUT', body: JSON.stringify(val)});
+    if (!r.ok) throw new Error(r.status);
+    setOnline(true); return true;
+  } catch(e){ setOnline(false); return false; }
+}
 
 async function poll(){
   try {
-    const r = await fetch(BASE + '/json?poll=1&since=12h', {cache:'no-store'});
+    const r = await fetch(DB + '/statut.json', {cache:'no-store'});
     if (!r.ok) throw new Error(r.status);
-    const lines = (await r.text()).trim().split('\n').filter(Boolean);
-    for (const l of lines){ try { const m = JSON.parse(l); if (m.event === 'message') apply(m.message); } catch(e){} }
+    applyStatut(await r.json());
     setOnline(true);
   } catch(e){ setOnline(false); }
 }
 
-// Flux temps réel. ntfy envoie un signal « keepalive » toutes les ~45 s : sans signe de vie
-// pendant 70 s, ou si le navigateur a fermé le flux, on le rouvre (sinon la porte ne suivait plus qu'au rythme du filet de sécurité).
+// Flux temps réel : Firebase envoie l'état complet à la connexion (« put »), puis chaque changement.
+// Sans signe de vie pendant 70 s, ou si le navigateur a fermé le flux, on le rouvre.
 let es = null, lastBeat = 0, retryT = null;
 const beat = () => { lastBeat = Date.now(); };
+function onEv(merge){ return e => { beat(); try { const m = JSON.parse(e.data); if (!m) return; setAt(m.path, m.data, merge); onSnap(); setOnline(true); } catch(err){} }; }
 function listen(){
   clearTimeout(retryT);
   if (es){ try { es.close(); } catch(e){} }
   beat();
   try {
-    es = new EventSource(BASE + '/sse');
-    es.onopen = () => { beat(); setOnline(true); poll(); };
-    es.onmessage = e => { beat(); try { const m = JSON.parse(e.data); if (m.event === 'message') apply(m.message); } catch(err){} };
-    es.addEventListener('keepalive', beat);
-    es.addEventListener('open', beat);
+    es = new EventSource(DB + '.json');
+    es.onopen = () => { beat(); setOnline(true); };
+    es.addEventListener('put', onEv(false));
+    es.addEventListener('patch', onEv(true));
+    es.addEventListener('keep-alive', beat);
+    es.addEventListener('cancel', () => { setOnline(false); retryT = setTimeout(listen, 10000); });
     es.onerror = () => {
       setOnline(false);
-      if (es && es.readyState === 2){ clearTimeout(retryT); retryT = setTimeout(listen, 3000); }   // fermé : on rouvre
+      if (es && es.readyState === 2){ clearTimeout(retryT); retryT = setTimeout(listen, 5000); }
     };
-  } catch(e){ setOnline(false); retryT = setTimeout(listen, 5000); }
+  } catch(e){ setOnline(false); retryT = setTimeout(listen, 10000); }
 }
 setInterval(() => {
   if (!es || es.readyState === 2 || Date.now() - lastBeat > 70000) listen();
-}, 10000);
+}, 15000);
 
 async function publish(s, t, p){
   const next = {s, t, at: Date.now()};
   if (s === 'perso'){ next.p = p; libAdd(p, next.at); }
-  cur = next; store.set('statut', cur); render();     // retour visuel immédiat
-  try {
-    const r = await fetch(BASE, {method:'POST', body: JSON.stringify(next)});
-    if (!r.ok) throw new Error(r.status);
-    setOnline(true);
-  } catch(e){ setOnline(false); }
+  cur = next; pubAt = Date.now(); store.set('statut', cur); render();     // retour visuel immédiat
+  await fbWrite('/statut', next);
 }
 
 // ---------- Télécommande : page 1, statuts prédéfinis ----------
