@@ -237,7 +237,7 @@ input,select{-webkit-user-select:text;user-select:text}
 <script>
 {
 // ===== Version de l'application : à changer à chaque dépôt sur GitHub =====
-const VERSION = '2026-12-08c';
+const VERSION = '2026-12-08d';
 // ===== Canal privé partagé par les 3 iPad (ne pas changer) =====
 const TOPIC = 'sne-porte-xyy8laet63uoa1uxd6gf';
 const BASE = 'https://ntfy.sh/' + TOPIC;
@@ -433,16 +433,29 @@ async function poll(){
   } catch(e){ setOnline(false); }
 }
 
-let es = null;
+// Flux temps réel. ntfy envoie un signal « keepalive » toutes les ~45 s : sans signe de vie
+// pendant 70 s, ou si le navigateur a fermé le flux, on le rouvre (sinon la porte ne suivait plus qu'au rythme du filet de sécurité).
+let es = null, lastBeat = 0, retryT = null;
+const beat = () => { lastBeat = Date.now(); };
 function listen(){
-  if (es) es.close();
+  clearTimeout(retryT);
+  if (es){ try { es.close(); } catch(e){} }
+  beat();
   try {
     es = new EventSource(BASE + '/sse');
-    es.onopen = () => setOnline(true);
-    es.onmessage = e => { try { const m = JSON.parse(e.data); if (m.event === 'message') apply(m.message); } catch(err){} };
-    es.onerror = () => { setOnline(false); };
-  } catch(e){ setOnline(false); }
+    es.onopen = () => { beat(); setOnline(true); poll(); };
+    es.onmessage = e => { beat(); try { const m = JSON.parse(e.data); if (m.event === 'message') apply(m.message); } catch(err){} };
+    es.addEventListener('keepalive', beat);
+    es.addEventListener('open', beat);
+    es.onerror = () => {
+      setOnline(false);
+      if (es && es.readyState === 2){ clearTimeout(retryT); retryT = setTimeout(listen, 3000); }   // fermé : on rouvre
+    };
+  } catch(e){ setOnline(false); retryT = setTimeout(listen, 5000); }
 }
+setInterval(() => {
+  if (!es || es.readyState === 2 || Date.now() - lastBeat > 70000) listen();
+}, 10000);
 
 async function publish(s, t, p){
   const next = {s, t, at: Date.now()};
@@ -579,7 +592,7 @@ window.addEventListener('online', () => { poll(); listen(); });
 
 route();
 poll().then(listen);
-setInterval(poll, 60000);                    // filet de sécurité si le flux temps réel se coupe
+setInterval(() => { if (mode === 'porte' || !es || es.readyState !== 1) poll(); }, 20000);   // filet de sécurité : 20 s sur la porte
 setInterval(() => { if (mode === 'porte') renderDoor(); }, 30000);
 setTimeout(checkUpdate, 20000);
 setInterval(checkUpdate, 30 * 60000);
