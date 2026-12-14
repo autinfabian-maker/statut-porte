@@ -236,10 +236,12 @@ input,select{-webkit-user-select:text;user-select:text}
   <button id="nap" aria-label="Toucher pour réveiller"><span class="napIn"><span id="napT"></span><small>Toucher l’écran pour changer le statut</small></span></button>
 </section>
 
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script>
 {
 // ===== Version de l'application : à changer à chaque dépôt sur GitHub =====
-const VERSION = '2026-12-14a';
+const VERSION = '2026-12-14b';
 // ===== Base Firebase (Realtime Database) et nom du canal partagé par les iPad (ne pas changer) =====
 const TOPIC = 'sne-porte-xyy8laet63uoa1uxd6gf';
 // ===== Bureaux : chacun a sa porte, sa télécommande, son statut et sa bibliothèque =====
@@ -384,7 +386,7 @@ function renderRemote(){
   $('tIn').disabled = !canT;
   $('tIn').value = canT && cur.t ? cur.t : '';
   $('rDot').classList.toggle('off', !online);
-  $('rState').textContent = online ? 'Connecté' : 'Hors ligne — nouvel essai…';
+  $('rState').textContent = sending ? 'Envoi en cours…' : (online ? 'Connecté' : 'Hors ligne — nouvel essai…');
   $('rUpd').textContent = cur.at ? 'Mis à jour à ' + hhmm(new Date(cur.at)) : '';
   $('pill').style.background = s.c;
   $('pillI').innerHTML = ICON[s.i]; $('pillI').style.color = '#fff';
@@ -459,62 +461,112 @@ function setAt(path, data, merge){
   const k = parts[parts.length - 1];
   if (data === null) delete o[k]; else o[k] = data;
 }
-function onSnap(){
-  if (!mirror) return;
-  applyStatut(mirror.statut);
-  if (!migrated){                                    // une seule fois : envoie l'ancienne bibliothèque locale
-    migrated = true; store.set(KEY('libMigrated'), true);
-    const remote = mirror.lib || {};
-    for (const e of libLocal0) if (!remote[e.id]) fbWrite('/lib/' + e.id, {p: e.p, at: e.at});
-    for (const e of libLocal0) if (!remote[e.id]) remote[e.id] = {p: e.p, at: e.at};
-    mirror.lib = remote;
-  }
-  libFromRemote(mirror.lib);
-}
+let sdkUp = false, restUp = false, sending = 0, downSince = 0;
 function setOnline(v){ if (online !== v){ online = v; render(); } }
+const refreshOnline = () => setOnline(sdkUp || restUp);
 
+// Toute requête a un délai maximal : une connexion « morte » ne bloque plus jamais plus de quelques secondes.
+function ft(url, opts, ms){
+  const c = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const t = setTimeout(() => { try { if (c) c.abort(); } catch(e){} }, ms || 8000);
+  return fetch(url, Object.assign({cache:'no-store'}, opts || {}, c ? {signal: c.signal} : {})).finally(() => clearTimeout(t));
+}
+const withTimeout = (pr, ms) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('timeout')), ms); pr.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); }); });
+
+// ---------- Connexion principale : bibliothèque officielle Firebase ----------
+// Connexion permanente (WebSocket) avec signaux de vie, reconnexion et renvoi automatiques.
+const FB_URL = 'https://statut-porte-default-rtdb.europe-west1.firebasedatabase.app';
+let fdb = null, fref = null;
+try {
+  if (window.firebase && firebase.database){
+    const app = firebase.apps.length ? firebase.app() : firebase.initializeApp({databaseURL: FB_URL});
+    fdb = app.database(); fref = fdb.ref(TOPIC + (OFFICE ? '/o/' + OFFICE : ''));
+  }
+} catch(e){ fdb = null; fref = null; }
+
+function migrate(remote){
+  if (migrated) return remote;
+  migrated = true; store.set(KEY('libMigrated'), true);
+  remote = Object.assign({}, remote || {});
+  for (const e of libLocal0) if (!remote[e.id]){ fbWrite('/lib/' + e.id, {p: e.p, at: e.at}); remote[e.id] = {p: e.p, at: e.at}; }
+  return remote;
+}
+function startSdk(){
+  fdb.ref('.info/connected').on('value', s => {
+    sdkUp = !!s.val(); downSince = sdkUp ? 0 : (downSince || Date.now()); refreshOnline();
+  });
+  fref.child('statut').on('value', s => applyStatut(s.val()));
+  fref.child('lib').on('value', s => libFromRemote(migrate(s.val())));
+}
+function kick(){                                     // force une reconnexion propre
+  if (!fdb) return;
+  try { fdb.goOffline(); setTimeout(() => { try { fdb.goOnline(); } catch(e){} }, 300); } catch(e){}
+}
+setInterval(() => { if (fdb && !sdkUp && downSince && Date.now() - downSince > 15000){ downSince = Date.now(); kick(); } }, 5000);
+
+// ---------- Écriture garantie ----------
+// On réessaie jusqu'à confirmation du serveur ; si un statut plus récent est choisi entre-temps, seul celui-ci compte.
+async function restWrite(path, val){
+  const r = await ft(DB + path + '.json', val === null ? {method:'DELETE'} : {method:'PUT', body: JSON.stringify(val)});
+  if (!r.ok) throw new Error(r.status);
+}
+const pendingW = {};
 async function fbWrite(path, val){
+  const token = {}; pendingW[path] = token;
+  sending++; render();
+  let delay = 1000;
   try {
-    const r = await fetch(DB + path + '.json', val === null ? {method:'DELETE'} : {method:'PUT', body: JSON.stringify(val)});
-    if (!r.ok) throw new Error(r.status);
-    setOnline(true); return true;
-  } catch(e){ setOnline(false); return false; }
+    for (;;){
+      if (pendingW[path] !== token) return false;
+      try {
+        if (fref && sdkUp){
+          const r = fref.child(path.replace(/^\//, ''));
+          await withTimeout(val === null ? r.remove() : r.set(val), 6000);
+        } else await restWrite(path, val);
+        return true;
+      } catch(e){
+        try { await restWrite(path, val); restUp = true; refreshOnline(); return true; } catch(e2){ restUp = false; refreshOnline(); }
+        if (fdb && !sdkUp) kick();
+        await new Promise(res => setTimeout(res, delay)); delay = Math.min(delay * 2, 15000);
+      }
+    }
+  } finally {
+    sending--; if (pendingW[path] === token) delete pendingW[path]; render();
+  }
 }
 
+// ---------- Filet de sécurité : lecture directe du statut ----------
 async function poll(){
   try {
-    const r = await fetch(DB + '/statut.json', {cache:'no-store'});
+    const r = await ft(DB + '/statut.json');
     if (!r.ok) throw new Error(r.status);
     applyStatut(await r.json());
-    setOnline(true);
-  } catch(e){ setOnline(false); }
+    restUp = true;
+  } catch(e){ restUp = false; }
+  refreshOnline();
 }
 
-// Flux temps réel : Firebase envoie l'état complet à la connexion (« put »), puis chaque changement.
-// Sans signe de vie pendant 70 s, ou si le navigateur a fermé le flux, on le rouvre.
+// ---------- Secours si la bibliothèque Firebase n'a pas pu se charger : flux REST ----------
 let es = null, lastBeat = 0, retryT = null;
 const beat = () => { lastBeat = Date.now(); };
-function onEv(merge){ return e => { beat(); try { const m = JSON.parse(e.data); if (!m) return; setAt(m.path, m.data, merge); onSnap(); setOnline(true); } catch(err){} }; }
+function onEv(merge){ return e => { beat(); try { const m = JSON.parse(e.data); if (!m) return; setAt(m.path, m.data, merge); onSnap(); restUp = true; refreshOnline(); } catch(err){} }; }
+function onSnap(){ if (!mirror) return; applyStatut(mirror.statut); mirror.lib = migrate(mirror.lib); libFromRemote(mirror.lib); }
 function listen(){
+  if (fdb) return;
   clearTimeout(retryT);
   if (es){ try { es.close(); } catch(e){} }
   beat();
   try {
     es = new EventSource(DB + '.json');
-    es.onopen = () => { beat(); setOnline(true); };
+    es.onopen = () => { beat(); };
     es.addEventListener('put', onEv(false));
     es.addEventListener('patch', onEv(true));
     es.addEventListener('keep-alive', beat);
-    es.addEventListener('cancel', () => { setOnline(false); retryT = setTimeout(listen, 10000); });
-    es.onerror = () => {
-      setOnline(false);
-      if (es && es.readyState === 2){ clearTimeout(retryT); retryT = setTimeout(listen, 5000); }
-    };
-  } catch(e){ setOnline(false); retryT = setTimeout(listen, 10000); }
+    es.addEventListener('cancel', () => { retryT = setTimeout(listen, 10000); });
+    es.onerror = () => { if (es && es.readyState === 2){ clearTimeout(retryT); retryT = setTimeout(listen, 5000); } };
+  } catch(e){ retryT = setTimeout(listen, 10000); }
 }
-setInterval(() => {
-  if (!es || es.readyState === 2 || Date.now() - lastBeat > 70000) listen();
-}, 15000);
+setInterval(() => { if (!fdb && (!es || es.readyState === 2 || Date.now() - lastBeat > 70000)) listen(); }, 15000);
 
 async function publish(s, t, p){
   const next = {s, t, at: Date.now()};
@@ -651,12 +703,13 @@ for (const [o, c] of Object.entries(OFFICES)){
   row.append(n, d, t); $('offs').append(row);
 }
 window.addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden){ poll(); listen(); wake(); } });
-window.addEventListener('online', () => { poll(); listen(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden){ poll(); if (fdb){ if (!sdkUp) kick(); } else listen(); wake(); } });
+window.addEventListener('online', () => { poll(); if (fdb) kick(); else listen(); });
 
 route();
-poll().then(listen);
-setInterval(() => { if (mode === 'porte' || !es || es.readyState !== 1) poll(); }, 20000);   // filet de sécurité : 20 s sur la porte
+if (fdb) startSdk(); else poll().then(listen);
+poll();
+setInterval(() => { if (mode === 'porte' || !sdkUp) poll(); }, 15000);   // filet de sécurité : la porte relit le statut toutes les 15 s
 setInterval(() => { if (mode === 'porte') renderDoor(); }, 30000);
 setTimeout(checkUpdate, 20000);
 setInterval(checkUpdate, 30 * 60000);
