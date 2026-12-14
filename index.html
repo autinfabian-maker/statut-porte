@@ -26,7 +26,12 @@ input,select{-webkit-user-select:text;user-select:text}
 /* ---------- Accueil ---------- */
 #home{flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:32px;background:#F2F4F7}
 #home h1{margin:0;font:700 40px/1.1 'Space Grotesk',Inter,sans-serif;text-align:center}
-#home p{margin:0;color:#475467;font-size:18px;text-align:center;max-width:560px}
+#home p{margin:0;color:#475467;font-size:18px;text-align:center;max-width:620px}
+.offs{display:flex;flex-direction:column;gap:12px;width:min(640px,100%)}
+.off{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:#fff;border:2px solid #D0D5DD}
+.off b{flex:1;font:700 20px 'Space Grotesk',Inter,sans-serif}
+.off button{min-height:48px;padding:0 16px;border-radius:12px;background:#101828;color:#fff;font-weight:600;font-size:16px}
+.off button+button{background:#fff;color:#101828;border:2px solid #101828}
 .choices{display:flex;gap:20px;flex-wrap:wrap;justify-content:center}
 .choice{width:280px;padding:28px;border-radius:20px;background:#fff;border:2px solid #D0D5DD;text-align:left;display:flex;flex-direction:column;gap:10px}
 .choice:focus-visible,.st:focus-visible,.chip:focus-visible,.tab:focus-visible,.ico:focus-visible,.sw:focus-visible,.go:focus-visible{outline:3px solid #1F5FAD;outline-offset:3px}
@@ -147,11 +152,8 @@ input,select{-webkit-user-select:text;user-select:text}
 <!-- Accueil -->
 <section id="home" class="view" aria-label="Choix du mode">
   <h1>Statut de porte</h1>
-  <p>Choisis le rôle de cet iPad. Le choix est mémorisé. Tu peux aussi ouvrir directement l'adresse terminée par <b>#porte</b> ou <b>#bureau</b>.</p>
-  <div class="choices">
-    <button class="choice" id="goDoor"><b>Écran de porte</b><span>Affiche le statut en plein écran, sur la porte du bureau.</span></button>
-    <button class="choice" id="goRemote"><b>Télécommande</b><span>Pour choisir le statut affiché, depuis le bureau.</span></button>
-  </div>
+  <p>Choisis le bureau et le rôle de cet iPad. Le choix est mémorisé.</p>
+  <div class="offs" id="offs"></div>
 </section>
 
 <!-- Porte -->
@@ -165,7 +167,7 @@ input,select{-webkit-user-select:text;user-select:text}
     <div class="det" id="dDet"></div>
     <div class="when" id="dWhen"><span id="dWhenL"></span><b id="dWhenV"></b></div>
   </div>
-  <div class="foot" id="dFoot"><b>Service du Numérique Éducatif</b><span><span id="dUpd"></span><span class="net" id="dNet" title="Connexion"></span></span></div>
+  <div class="foot" id="dFoot"><b id="dOrg">Service du Numérique Éducatif</b><span><span id="dUpd"></span><span class="net" id="dNet" title="Connexion"></span></span></div>
   <button id="exit" aria-label="Quitter (appuyer 3 fois)"></button>
 </section>
 
@@ -237,10 +239,27 @@ input,select{-webkit-user-select:text;user-select:text}
 <script>
 {
 // ===== Version de l'application : à changer à chaque dépôt sur GitHub =====
-const VERSION = '2026-12-08e';
+const VERSION = '2026-12-14a';
 // ===== Base Firebase (Realtime Database) et nom du canal partagé par les iPad (ne pas changer) =====
 const TOPIC = 'sne-porte-xyy8laet63uoa1uxd6gf';
-const DB = 'https://statut-porte-default-rtdb.europe-west1.firebasedatabase.app/' + TOPIC;
+// ===== Bureaux : chacun a sa porte, sa télécommande, son statut et sa bibliothèque =====
+// Adresses : #porte / #bureau (bureau SNE), #porte-direction / #bureau-direction, #porte-adjoint / #bureau-adjoint
+const OFFICES = {
+  '':        {name:'Bureau SNE',  foot:'Service du Numérique Éducatif'},
+  direction: {name:'M. Trastour', foot:'M. Trastour · Direction des Collèges'},
+  adjoint:   {name:'M. Rue',      foot:'M. Rue · Adjoint à la Direction des Collèges'}
+};
+function parseHash(h){
+  const m = /^(porte|bureau)(?:-([a-z0-9]{1,20}))?$/.exec(h || '');
+  if (!m) return null;
+  const office = m[2] || '';
+  return Object.prototype.hasOwnProperty.call(OFFICES, office) ? {mode: m[1], office} : null;
+}
+const START = parseHash(location.hash.replace('#','')) || parseHash(store0('mode')) || {mode:'', office:''};
+const OFFICE = START.office;
+const KEY = k => OFFICE ? k + ':' + OFFICE : k;          // mémoire locale séparée par bureau
+const DB = 'https://statut-porte-default-rtdb.europe-west1.firebasedatabase.app/' + TOPIC + (OFFICE ? '/o/' + OFFICE : '');
+function store0(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } }
 
 const I = p => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
 const ICON = {
@@ -305,9 +324,9 @@ const pid = p => { const k = [p.t,p.sub,p.det,p.i,p.c,p.f].join('|'); let h = 53
 
 // ---------- Bibliothèque des statuts personnalisés (stockée dans Firebase, partagée par les télécommandes) ----------
 const LIB_MAX = 30;
-let lib = (store.get('lib') || []).map(e => ({p: sanitizeP(e && e.p), at: +(e && e.at) || 0})).filter(e => e.p).map(e => ({id: pid(e.p), p: e.p, at: e.at}));
+let lib = (store.get(KEY('lib')) || []).map(e => ({p: sanitizeP(e && e.p), at: +(e && e.at) || 0})).filter(e => e.p).map(e => ({id: pid(e.p), p: e.p, at: e.at}));
 const libLocal0 = lib.slice();                     // pour envoyer une seule fois l'ancienne bibliothèque locale
-function libSave(){ store.set('lib', lib.map(e => ({p: e.p, at: e.at}))); }
+function libSave(){ store.set(KEY('lib'), lib.map(e => ({p: e.p, at: e.at}))); }
 function libShow(){ libSave(); if (mode === 'bureau') renderLib(); }
 function libFromRemote(obj){
   const arr = [];
@@ -327,7 +346,7 @@ function libAdd(p, at){
 }
 function libDel(id){ lib = lib.filter(x => x.id !== id); libShow(); fbWrite('/lib/' + id, null); }
 
-let cur = store.get('statut') || {s:'dispo', t:'', at:0};
+let cur = store.get(KEY('statut')) || {s:'dispo', t:'', at:0};
 if (cur.s === 'perso'){ cur.p = sanitizeP(cur.p); if (!cur.p) cur = {s:'dispo', t:'', at:0}; }
 let online = false;
 let mode = '';
@@ -347,6 +366,7 @@ function renderDoor(){
   $('dWhenL').textContent = s.f ? s.f + ' :' : '';
   $('dWhenV').textContent = showT ? cur.t.replace(':','h') : '';
   $('dFoot').style.borderColor = s.c;
+  $('dOrg').textContent = OFFICES[OFFICE].foot;
   $('dUpd').textContent = cur.at ? 'Mis à jour à ' + hhmm(new Date(cur.at)) : '';
   $('dNet').classList.toggle('off', !online);
   document.title = s.t;
@@ -397,7 +417,7 @@ function renderLib(){
     main.addEventListener('click', () => publish('perso', p.f && it.id === curId ? cur.t : '', p));
     const acts = document.createElement('div'); acts.className = 'acts';
     const ed = document.createElement('button'); ed.textContent = 'Modifier';
-    ed.addEventListener('click', () => { draft = Object.assign({}, p); store.set('perso', draft); fillForm(); renderDraft(); pages.scrollTo({left: pages.clientWidth}); });
+    ed.addEventListener('click', () => { draft = Object.assign({}, p); store.set(KEY('perso'), draft); fillForm(); renderDraft(); pages.scrollTo({left: pages.clientWidth}); });
     const del = document.createElement('button'); del.className = 'del'; del.textContent = 'Supprimer';
     del.addEventListener('click', () => {
       if (!del.classList.contains('arm')){ del.classList.add('arm'); del.textContent = 'Confirmer ?'; setTimeout(() => { del.classList.remove('arm'); del.textContent = 'Supprimer'; }, 3000); return; }
@@ -411,7 +431,7 @@ function renderLib(){
 function render(){ if (mode === 'porte') renderDoor(); else if (mode === 'bureau') renderRemote(); }
 
 // ---------- Synchronisation (Firebase Realtime Database, API REST + flux temps réel) ----------
-let mirror = null, migrated = !!store.get('libMigrated'), pubAt = 0;
+let mirror = null, migrated = !!store.get(KEY('libMigrated')), pubAt = 0;
 function applyStatut(d){
   if (!d || typeof d !== 'object' || typeof d.at !== 'number') return;
   let p = null;
@@ -422,7 +442,7 @@ function applyStatut(d){
   if (d.s === cur.s && d.at === cur.at && t === cur.t) return;
   cur = {s: d.s, t, at: d.at};
   if (p) cur.p = p;
-  store.set('statut', cur);
+  store.set(KEY('statut'), cur);
   render();
 }
 function setAt(path, data, merge){
@@ -443,7 +463,7 @@ function onSnap(){
   if (!mirror) return;
   applyStatut(mirror.statut);
   if (!migrated){                                    // une seule fois : envoie l'ancienne bibliothèque locale
-    migrated = true; store.set('libMigrated', true);
+    migrated = true; store.set(KEY('libMigrated'), true);
     const remote = mirror.lib || {};
     for (const e of libLocal0) if (!remote[e.id]) fbWrite('/lib/' + e.id, {p: e.p, at: e.at});
     for (const e of libLocal0) if (!remote[e.id]) remote[e.id] = {p: e.p, at: e.at};
@@ -499,7 +519,7 @@ setInterval(() => {
 async function publish(s, t, p){
   const next = {s, t, at: Date.now()};
   if (s === 'perso'){ next.p = p; libAdd(p, next.at); }
-  cur = next; pubAt = Date.now(); store.set('statut', cur); render();     // retour visuel immédiat
+  cur = next; pubAt = Date.now(); store.set(KEY('statut'), cur); render();     // retour visuel immédiat
   await fbWrite('/statut', next);
 }
 
@@ -518,7 +538,7 @@ document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () =
 $('tIn').addEventListener('change', e => { if (/^\d\d:\d\d$/.test(e.target.value)) publish(cur.s, e.target.value, cur.p); });
 
 // ---------- Télécommande : page 2, statut personnalisé ----------
-let draft = sanitizeP(store.get('perso')) || {t:'En formation', sub:'Merci de ne pas déranger', det:'', i:'book', c:'#4E5BA6', f:'De retour à'};
+let draft = sanitizeP(store.get(KEY('perso'))) || {t:'En formation', sub:'Merci de ne pas déranger', det:'', i:'book', c:'#4E5BA6', f:'De retour à'};
 $('icons').innerHTML = ICON_KEYS.map(k => '<button class="ico" role="radio" data-k="' + k + '" aria-label="Logo ' + k + '">' + ICON[k] + '</button>').join('');
 $('sws').innerHTML = COLORS.map(c => '<button class="sw" role="radio" data-c="' + c + '" style="background:' + c + '" aria-label="Couleur ' + c + '"></button>').join('');
 function fillForm(){ $('cT').value = draft.t; $('cS').value = draft.sub; $('cD').value = draft.det; $('cF').value = draft.f; }
@@ -538,12 +558,12 @@ function renderDraft(){
 function readForm(){
   draft.t = $('cT').value.slice(0, 24); draft.sub = $('cS').value.slice(0, 42); draft.det = $('cD').value.slice(0, 60);
   draft.f = FIELDS.includes($('cF').value) ? $('cF').value : '';
-  store.set('perso', draft); renderDraft();
+  store.set(KEY('perso'), draft); renderDraft();
 }
 ['cT','cS','cD','cF'].forEach(id => $(id).addEventListener('input', readForm));
 $('cF').addEventListener('change', readForm);
-$('icons').addEventListener('click', e => { const b = e.target.closest('.ico'); if (!b) return; draft.i = b.dataset.k; store.set('perso', draft); renderDraft(); });
-$('sws').addEventListener('click', e => { const b = e.target.closest('.sw'); if (!b) return; draft.c = b.dataset.c; store.set('perso', draft); renderDraft(); });
+$('icons').addEventListener('click', e => { const b = e.target.closest('.ico'); if (!b) return; draft.i = b.dataset.k; store.set(KEY('perso'), draft); renderDraft(); });
+$('sws').addEventListener('click', e => { const b = e.target.closest('.sw'); if (!b) return; draft.c = b.dataset.c; store.set(KEY('perso'), draft); renderDraft(); });
 $('cGo').addEventListener('click', () => {
   const p = sanitizeP(draft); if (!p) return;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // ferme le clavier
@@ -610,8 +630,10 @@ function maybeReload(){
 // ---------- Navigation ----------
 function route(){
   const h = location.hash.replace('#','');
-  mode = h === 'porte' || h === 'bureau' ? h : (store.get('mode') || '');
-  if (mode) store.set('mode', mode);
+  const r = h ? parseHash(h) : parseHash(store.get('mode'));
+  if (r && r.office !== OFFICE){ store.set('mode', h); location.reload(); return; }   // autre bureau : on recharge
+  mode = r ? r.mode : '';
+  store.set('mode', r ? r.mode + (r.office ? '-' + r.office : '') : '');
   $('home').classList.toggle('on', !mode);
   $('door').classList.toggle('on', mode === 'porte');
   $('remote').classList.toggle('on', mode === 'bureau');
@@ -619,8 +641,15 @@ function route(){
   wake();
   idleReset();
 }
-$('goDoor').addEventListener('click', () => { location.hash = 'porte'; });
-$('goRemote').addEventListener('click', () => { location.hash = 'bureau'; });
+for (const [o, c] of Object.entries(OFFICES)){
+  const row = document.createElement('div'); row.className = 'off';
+  const n = document.createElement('b'); n.textContent = c.name;
+  const d = document.createElement('button'); d.textContent = 'Écran de porte';
+  const t = document.createElement('button'); t.textContent = 'Télécommande';
+  d.addEventListener('click', () => { location.hash = 'porte' + (o ? '-' + o : ''); });
+  t.addEventListener('click', () => { location.hash = 'bureau' + (o ? '-' + o : ''); });
+  row.append(n, d, t); $('offs').append(row);
+}
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden){ poll(); listen(); wake(); } });
 window.addEventListener('online', () => { poll(); listen(); });
